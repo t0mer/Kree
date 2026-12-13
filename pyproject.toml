@@ -1,0 +1,17 @@
+[project]
+name = "kree"
+version = "0.0.0"
+description = "WhatsApp group to Telegram bot relay via OpenWA and Telethon"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
