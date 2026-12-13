@@ -247,3 +247,6 @@ scans/
 .venv/
 .ruff_cache/
 .mypy_cache/
+
+# Local deployment overrides (host-specific ports/networks)
+docker-compose.override.yml
