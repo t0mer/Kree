@@ -221,3 +221,29 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Claude / AI assistant context — local only, never track
+CLAUDE.md
+.claude/
+.cursor/
+.aider*
+
+# Design / implementation / planning docs — local only
+/docs/
+docs/*
+*.design.md
+*.implementation.md
+
+# Local security scan output
+scans/
+
+# Local env / secrets (Telethon session string lives here)
+.env
+.env.*
+!.env.example
+*.session
+
+# Python tool caches
+.venv/
+.ruff_cache/
+.mypy_cache/
