@@ -243,9 +243,12 @@ kree/
   relay/routing.py   # target group, quote map, duplicate check (in memory)
 ```
 
-To release, push a `YYYY.M.PATCH` tag (`git tag "$(./scripts/next-version.sh)" && git push origin --tags`).
-The Docker workflow then runs the tests and pushes `techblog/kree:<version>` and `:latest` for
-amd64 and arm64.
+To release, run **Actions → Docker Build → Run workflow** on GitHub. Leave `version` blank to
+auto-compute the next `YYYY.M.PATCH` (`scripts/next-version.sh`), or enter one. The workflow runs
+the tests, builds `linux/amd64` and `linux/arm64`, and pushes `techblog/kree:<version>` and
+`:latest` to Docker Hub. It creates the git tag only after the push succeeds, so a failed build
+doesn't use up a version. It needs the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository
+secrets.
 
 ## License
 
