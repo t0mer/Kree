@@ -1,0 +1,20 @@
+services:
+  kree:
+    image: techblog/kree:latest
+    container_name: kree
+    env_file: .env          # convenience only; Kree itself reads nothing but env vars
+    restart: unless-stopped
+    # Kree is stateless: no volumes, read-only root filesystem, no capabilities.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Recommended: share a Docker network with OpenWA and point the OpenWA webhook at
+    # http://kree:8080/webhook/openwa. Don't publish the port unless you have to;
+    # if you do, bind it to loopback.
+    # ports:
+    #   - "127.0.0.1:8080:8080"
+    # networks: [openwa]
+
+# networks:
+#   openwa:
+#     external: true
