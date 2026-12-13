@@ -1,7 +1,7 @@
 [project]
 name = "kree"
 version = "0.0.0"
-description = "WhatsApp group to Telegram bot relay via OpenWA and Telethon"
+description = "Stateless WhatsApp group to Telegram bot relay: forwards messages instantly in both directions via self-hosted OpenWA and a Telethon user session"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 
