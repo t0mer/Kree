@@ -6,6 +6,10 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+    ignore:
+      # The runtime is pinned to Python 3.12; only digest/patch updates of 3.12-slim are wanted.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: pip
     directory: /
     schedule: { interval: weekly }
