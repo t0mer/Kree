@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 
@@ -220,3 +221,35 @@ async def test_send_media_failure_returns_false():
         "http://o", "s", "k", transport=httpx.MockTransport(lambda r: httpx.Response(413))
     )
     assert await c.send_media("image", "g@g.us", MediaFile(b"x", "image/png")) is False
+
+
+async def test_download_media_total_deadline(monkeypatch):
+    monkeypatch.setattr("kree.openwa.client.MEDIA_DEADLINE_S", 0.05)
+    never = asyncio.Event()
+
+    async def trickle():
+        yield b"x"
+        await never.wait()
+        yield b"x"
+
+    c = OpenWAClient(
+        "http://o",
+        "s",
+        "k",
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=trickle())),
+    )
+    async with asyncio.timeout(5):
+        assert await c.download_media("g@g.us", "m", 100) is None
+
+
+async def test_send_media_total_deadline(monkeypatch):
+    monkeypatch.setattr("kree.openwa.client.MEDIA_DEADLINE_S", 0.05)
+    never = asyncio.Event()
+
+    async def handler(request):
+        await never.wait()
+        return httpx.Response(201)
+
+    c = OpenWAClient("http://o", "s", "k", transport=httpx.MockTransport(handler))
+    async with asyncio.timeout(5):
+        assert await c.send_media("image", "g@g.us", MediaFile(b"x", "image/png")) is False
