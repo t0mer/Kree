@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from kree.config import Settings
+from kree.models import MediaFile
 
 GROUP = "120363000000000000@g.us"
 OTHER_GROUP = "120363999999999999@g.us"
@@ -22,6 +23,7 @@ def make_settings(**overrides: Any) -> Settings:
         "tg_api_hash": "hash",
         "tg_session": "session-string",
         "tg_bot_username": "instinct_telegram_bot",
+        "trigger_prefix": "!i ",
     }
     values.update(overrides)
     return Settings(**values)
@@ -40,9 +42,27 @@ class FakeOpenWA:
     def __init__(self, ok: bool = True) -> None:
         self.sent: list[tuple[str, str, str | None]] = []
         self.ok = ok
+        self.downloads: list[tuple[str, str, int]] = []
+        self.media: list[tuple[str, str, MediaFile, str | None, str | None]] = []
+        self.download_result: MediaFile | None = MediaFile(b"img", "image/jpeg")
 
     async def send_text(self, chat_id: str, text: str, quoted_msg_id: str | None = None) -> bool:
         self.sent.append((chat_id, text, quoted_msg_id))
+        return self.ok
+
+    async def download_media(self, chat_id: str, msg_id: str, max_bytes: int) -> MediaFile | None:
+        self.downloads.append((chat_id, msg_id, max_bytes))
+        return self.download_result
+
+    async def send_media(
+        self,
+        kind: str,
+        chat_id: str,
+        file: MediaFile,
+        caption: str | None = None,
+        quoted_msg_id: str | None = None,
+    ) -> bool:
+        self.media.append((kind, chat_id, file, caption, quoted_msg_id))
         return self.ok
 
     async def aclose(self) -> None:
@@ -51,7 +71,7 @@ class FakeOpenWA:
 
 class FakeTelegram:
     def __init__(self, fail: Exception | None = None, healthy: bool = True) -> None:
-        self.sent: list[str] = []
+        self.sent: list[object] = []
         self.fail = fail
         self.healthy = healthy
         self.started = False
@@ -74,6 +94,13 @@ class FakeTelegram:
         if self.fail:
             raise self.fail
         self.sent.append(text)
+        self._next_id += 1
+        return self._next_id
+
+    async def send_file_to_bot(self, file, kind: str, caption: str) -> int:
+        if self.fail:
+            raise self.fail
+        self.sent.append(("file", kind, caption, file))
         self._next_id += 1
         return self._next_id
 

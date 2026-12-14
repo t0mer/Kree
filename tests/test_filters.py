@@ -1,4 +1,4 @@
-from kree.models import IncomingMessage
+from kree.models import IncomingMedia, IncomingMessage
 from kree.relay.filters import evaluate
 from tests.conftest import GROUP, OTHER_GROUP, make_settings
 
@@ -55,3 +55,36 @@ def test_empty_prefix_forwards_everything():
 
 def test_empty_after_prefix():
     assert evaluate(msg(text="!i    "), make_settings()).reason == "empty text"
+
+
+IMG = IncomingMedia(mimetype="image/jpeg", filename=None, size_bytes=10, inline_b64=None)
+
+
+def test_captionless_media_passes_without_prefix():
+    v = evaluate(msg(kind="image", media=IMG, text=""), make_settings(trigger_prefix=""))
+    assert v.accepted and v.text == ""
+
+
+def test_captionless_media_needs_prefix_when_set():
+    v = evaluate(msg(kind="image", media=IMG, text=""), make_settings(trigger_prefix="!i "))
+    assert v.reason == "no trigger prefix"
+
+
+def test_caption_prefix_stripped():
+    v = evaluate(msg(kind="image", media=IMG, text="!i look"), make_settings())
+    assert v.accepted and v.text == "look"
+
+
+def test_sticker_without_text_dropped():
+    v = evaluate(msg(kind="sticker", media=IMG, text=""), make_settings(trigger_prefix=""))
+    assert v.reason == "unsupported media"
+
+
+def test_sticker_with_text_relays_text():
+    v = evaluate(msg(kind="sticker", media=IMG, text="hi"), make_settings(trigger_prefix=""))
+    assert v.accepted and v.text == "hi"
+
+
+def test_from_me_media_dropped():
+    v = evaluate(msg(kind="image", media=IMG, text="", from_me=True), make_settings())
+    assert v.reason == "fromMe"

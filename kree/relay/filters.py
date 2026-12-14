@@ -38,5 +38,7 @@ def evaluate(msg: IncomingMessage, settings: Settings) -> Verdict:
         text = text[len(settings.trigger_prefix) :]
     text = text.strip()
     if not text:
-        return Verdict(reason="empty text")
+        if msg.is_relayable_media:
+            return Verdict(text="")
+        return Verdict(reason="unsupported media" if msg.kind != "text" else "empty text")
     return Verdict(text=text)

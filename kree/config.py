@@ -88,9 +88,10 @@ class Settings(_Base):
     wa_group_ids: CsvList = Field(min_length=1)
     wa_default_group_id: str | None = None
     wa_allowed_senders: CsvList = Field(default_factory=list)
-    trigger_prefix: str = "!i "
+    trigger_prefix: str = ""
     reply_prefix: str = "🤖 "
     wa_max_chars: int = Field(default=4000, ge=100)
+    media_max_bytes: int = Field(default=16 * 1024 * 1024, ge=1)
 
     # Telegram
     tg_session: SecretStr
