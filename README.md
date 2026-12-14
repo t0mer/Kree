@@ -2,9 +2,9 @@
 
 Kree relays messages between a WhatsApp group and a Telegram bot.
 
-When someone writes `!i <question>` in the WhatsApp group, the self-hosted [OpenWA](https://github.com/rmyndharis/OpenWA)
-gateway POSTs it to Kree. Kree sends it to the Telegram bot right away, using your own Telegram user
-account (via [Telethon](https://github.com/LonamiWebs/Telethon)). Whenever the bot sends a message,
+When someone writes in the WhatsApp group, the self-hosted [OpenWA](https://github.com/rmyndharis/OpenWA)
+gateway POSTs it to Kree. Kree sends it (text, images, video, audio, voice notes and documents) to the Telegram bot right away, using your own Telegram user
+account (via [Telethon](https://github.com/LonamiWebs/Telethon)). Whenever the bot sends a message or a file,
 Kree posts it to the WhatsApp group right away.
 
 Kree doesn't wait, sleep, queue or batch anything. It forwards every message the moment it arrives,
@@ -18,6 +18,7 @@ its configuration from environment variables.
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Message handling](#message-handling)
+- [Media](#media)
 - [HTTP endpoints](#http-endpoints)
 - [Security notes](#security-notes)
 - [Troubleshooting](#troubleshooting)
@@ -37,7 +38,8 @@ flowchart LR
 ```
 
 - **WhatsApp → Telegram.** OpenWA delivers a `message.received` webhook. Kree checks the secret and
-  runs the filters. It then sends the text to the bot inside the request handler and returns `200`.
+  runs the filters. It acknowledges the webhook with `200` first and then sends the message to the
+  bot. Relays run one at a time, in the order the messages arrived.
 - **Telegram → WhatsApp.** Each incoming message from the bot fires a Telethon event. Kree formats
   the text for WhatsApp and calls the OpenWA send API immediately. This includes messages the bot
   sends without being asked.
@@ -46,6 +48,7 @@ flowchart LR
 
 - Docker (images for `linux/amd64` and `linux/arm64`)
 - A running OpenWA gateway with a connected WhatsApp session, and an OpenWA API key
+- OpenWA ≥ 0.24.0 (received-media download; earlier versions can't return WhatsApp media, see OpenWA issue #1739)
 - A Telegram account, plus an `api_id` and `api_hash` from <https://my.telegram.org>
 
 ## Quick start
@@ -116,9 +119,10 @@ single error that lists every problem variable.
 | `KREE_WA_GROUP_IDS` | ✓ | | Comma-separated allowlist of group ids (`…@g.us`) |
 | `KREE_WA_DEFAULT_GROUP_ID` | | first of `KREE_WA_GROUP_IDS` | Where bot messages go before any group has written. Must be one of `KREE_WA_GROUP_IDS` |
 | `KREE_WA_ALLOWED_SENDERS` | | everyone | Comma-separated sender ids allowed to use the bot |
-| `KREE_TRIGGER_PREFIX` | | `!i ` | Only messages that start with this prefix are forwarded, and the prefix is removed. Empty forwards every message |
+| `KREE_TRIGGER_PREFIX` | | empty | If set (e.g. `!i `), only messages that start with this prefix are forwarded, and the prefix is removed. Empty forwards every message |
 | `KREE_REPLY_PREFIX` | | `🤖 ` | Added to every bot message. It is also the loop guard |
 | `KREE_WA_MAX_CHARS` | | `4000` | Longer bot messages are split into several WhatsApp messages |
+| `KREE_MEDIA_MAX_BYTES` | | `16777216` | Largest file Kree relays, in either direction (16 MiB). Must be at least 1 |
 | **Telegram** | | | |
 | `KREE_TG_API_ID` | ✓ | | From my.telegram.org |
 | `KREE_TG_API_HASH` | ✓ | | From my.telegram.org (secret) |
@@ -145,7 +149,7 @@ dropped, the webhook still returns `200`.
 3. It is not `fromMe`, and it doesn't start with `KREE_REPLY_PREFIX`. This is the loop guard.
 4. If `KREE_WA_ALLOWED_SENDERS` is set, the sender is in it.
 5. If `KREE_TRIGGER_PREFIX` is set, the message starts with it. The prefix is removed.
-6. The text is not empty after trimming.
+6. The text is not empty after trimming, or the message is a supported media kind (see [Media](#media)).
 
 Kree also remembers the ids of the last 1000 WhatsApp messages, so a repeated webhook delivery is
 dropped. If the Telegram send fails (disconnected, FloodWait or any other error), Kree logs it,
@@ -160,7 +164,40 @@ returns `200`, and posts `🤖 ⚠️ could not reach Instinct` to the group. It
 - Long messages are split on paragraphs, then lines, then words. A code block that gets split is
   closed and reopened, so each part renders correctly. Every part starts with `KREE_REPLY_PREFIX`.
 - Bot messages are relayed in the order the bot sent them.
-- Media without a caption is dropped. For media with a caption, the caption is forwarded.
+- Media is relayed as a file; see [Media](#media).
+
+## Media
+
+Kree relays files in both directions, one file per message.
+
+| Kind | WhatsApp → Telegram | Telegram → WhatsApp |
+|---|---|---|
+| Image | sent as a photo (as a document if over 10 MB) | sent as an image |
+| Video | sent as a video | sent as a video (also video notes and GIFs) |
+| Audio | sent as an audio file | sent as audio |
+| Voice note | sent as a voice note | sent as a voice note (`ptt`, `audio/ogg; codecs=opus`) |
+| Document | sent as a file | sent as a document |
+
+Stickers and every other kind are not relayed as files. Their text, if any, is still relayed.
+
+- **Captions.** WhatsApp → Telegram: the message text (after the trigger prefix is removed) is the
+  caption. Telegram → WhatsApp: the bot's text, with `KREE_REPLY_PREFIX`, is the caption when it
+  fits in 1024 characters. Otherwise, and always for audio and voice notes (WhatsApp doesn't show a
+  caption on them), the text is sent as a separate message after the file.
+- **Size cap.** Files larger than `KREE_MEDIA_MAX_BYTES` are not relayed. Kree posts a notice to the
+  group instead.
+- **Notices.** Every notice starts with `KREE_REPLY_PREFIX`:
+  - `⚠️ file too large to relay (<n> MB)`: a WhatsApp file is over the cap.
+  - `⚠️ could not fetch media`: Kree couldn't download the file from OpenWA, or its inline data was invalid.
+  - `⚠️ bot sent a file too large to relay (<name>, <n> MB)`: a bot file is over the cap.
+  - `⚠️ could not relay media from Instinct`: the bot's file couldn't be downloaded or sent to OpenWA.
+  - `⚠️ could not reach Instinct`: the send to Telegram failed.
+
+  When a notice replaces a file, the accompanying text is still relayed.
+- **Order.** The webhook is acknowledged before the send, and WhatsApp relays run one at a time in
+  arrival order, so a large file doesn't reorder the messages behind it. Each call is attempted once.
+- **Not relayed.** Edits of bot messages are text only, and a bot message that is only a link
+  preview is relayed as text.
 
 ### Routing
 
@@ -204,9 +241,9 @@ These are the only routes. `/docs`, `/redoc` and `/openapi.json` are turned off.
 - **Replays.** A signed delivery that is captured can be replayed after a restart, or after 1000
   newer messages, because the duplicate check is in memory only. Keep the webhook traffic on a
   private network or behind TLS.
-- **Body size.** Webhook bodies over 64 KiB are rejected with `413` before authentication.
+- **Body size.** Webhook bodies over 2 MiB are rejected with `413` before authentication.
 - **Trust model.** With `KREE_WA_ALLOWED_SENDERS` empty, any member of an allowed group can make
-  your Telegram account send text to the bot.
+  your Telegram account send text and files to the bot.
 
 ## Troubleshooting
 
@@ -215,7 +252,8 @@ These are the only routes. `/docs`, `/redoc` and `/openapi.json` are turned off.
 | `KREE_TG_SESSION is not authorized` | The session was revoked (e.g. under Telegram → Devices). Run `login` again |
 | `cannot resolve bot @…` | Check `KREE_TG_BOT_USERNAME`. Start a chat with the bot once from your account |
 | Webhook returns `401` | The OpenWA webhook secret doesn't match `KREE_WEBHOOK_SECRET`, or the token is missing |
-| Nothing is forwarded | The message needs the `!i ` prefix, the group id must be in `KREE_WA_GROUP_IDS`, and the message must not be `fromMe`. Set `KREE_LOG_LEVEL=DEBUG` to see why messages are dropped |
+| Nothing is forwarded | If `KREE_TRIGGER_PREFIX` is set, the message needs that prefix. The group id must be in `KREE_WA_GROUP_IDS`, and the message must not be `fromMe`. Set `KREE_LOG_LEVEL=DEBUG` to see why messages are dropped |
+| `⚠️ could not fetch media` for WhatsApp files | OpenWA is older than 0.24.0, or the file is gone from the session |
 | `openwa send failed: status=409` | The OpenWA session is not `ready` |
 | `openwa send failed` with a quote | OpenWA fails the send when it can't resolve the quoted message |
 
@@ -234,10 +272,11 @@ kree/
   __main__.py        # CLI: run (default), login
   config.py          # env-only settings (pydantic-settings)
   app.py             # FastAPI app, lifespan runs Telethon in the same loop, /healthz
-  openwa/client.py   # OpenWA send-text client (one attempt, no retries)
+  openwa/client.py   # OpenWA send-text/send-media/download client (one attempt, no retries)
   openwa/webhook.py  # webhook route, auth, payload parsing (WhatsApp → Telegram)
   telegram/client.py # Telethon StringSession client, bot resolution, health
   telegram/handlers.py # bot message handler (Telegram → WhatsApp)
+  telegram/media.py  # classify bot messages into WhatsApp media kinds
   relay/filters.py   # inbound filters
   relay/formatter.py # Telegram entities → WhatsApp markup, buttons, chunking
   relay/routing.py   # target group, quote map, duplicate check (in memory)
