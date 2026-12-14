@@ -96,11 +96,9 @@ async def _relay_media(
     log = log.bind(chat_id=chat_id, kind=kind)
     prefix = settings.reply_prefix
     file = message.file
-    size = file.size or 0
-    if size > settings.media_max_bytes:
-        notice = TG_TOO_LARGE_NOTICE.format(name=file.name or kind, mb=f"{size / 1048576:.1f}")
-        log.info("media not relayed: too large bytes={} result=too_large", size)
-        await _send_parts(openwa, chat_id, [f"{prefix}{notice}", *parts], None, log)
+    if (file.size or 0) > settings.media_max_bytes:
+        notice = _too_large_notice(prefix, file.name or kind, file.size, log)
+        await _send_parts(openwa, chat_id, [notice, *parts], quoted, log)
         return
 
     try:
@@ -110,7 +108,12 @@ async def _relay_media(
         data = None
     if not data:
         log.info("media not relayed: download failed result=download_failed")
-        await _send_parts(openwa, chat_id, [f"{prefix}{TG_MEDIA_FAIL_NOTICE}", *parts], None, log)
+        notice = f"{prefix}{TG_MEDIA_FAIL_NOTICE}"
+        await _send_parts(openwa, chat_id, [notice, *parts], quoted, log)
+        return
+    if len(data) > settings.media_max_bytes:  # size was unknown before the download
+        notice = _too_large_notice(prefix, file.name or kind, len(data), log)
+        await _send_parts(openwa, chat_id, [notice, *parts], quoted, log)
         return
 
     caption = None
@@ -126,9 +129,15 @@ async def _relay_media(
         "ok" if ok else "failed",
     )
     if not ok:
-        await _send_parts(openwa, chat_id, [f"{prefix}{TG_MEDIA_FAIL_NOTICE}", *parts], None, log)
+        notice = f"{prefix}{TG_MEDIA_FAIL_NOTICE}"
+        await _send_parts(openwa, chat_id, [notice, *parts], quoted, log)
         return
     await _send_parts(openwa, chat_id, parts[1:] if caption else parts, None, log)
+
+
+def _too_large_notice(prefix: str, name: str, size: int, log: Any) -> str:
+    log.info("media not relayed: too large bytes={} result=too_large", size)
+    return f"{prefix}{TG_TOO_LARGE_NOTICE.format(name=name, mb=f'{size / 1048576:.1f}')}"
 
 
 async def _send_parts(

@@ -172,6 +172,38 @@ async def test_send_media_failure_notice():
     ]
 
 
+def _quoting_router():
+    router = Router(GROUP)
+    router.record(55, OTHER, "wa-1")
+    return router
+
+
+async def test_failure_notices_keep_quote():
+    too_large = make_settings(media_max_bytes=1000)
+    cases = [
+        (media_msg("photo", reply_to=55, size=2000), too_large, True),
+        (media_msg("photo", reply_to=55, data=None), make_settings(), True),
+        (media_msg("photo", reply_to=55), make_settings(), False),
+    ]
+    for msg, settings, ok in cases:
+        wa = FakeOpenWA(ok=ok)
+        await relay_bot_message(msg, settings=settings, router=_quoting_router(), openwa=wa)
+        assert [(c, q) for c, _, q in wa.sent] == [(OTHER, "wa-1"), (OTHER, None)]
+        assert wa.sent[0][1].startswith("🤖 ⚠️")
+
+
+async def test_unknown_size_over_cap_after_download():
+    s = make_settings(media_max_bytes=1000)
+    msg = media_msg("document", size=None, name="big.zip", data=b"x" * 1001)
+    wa = await run(msg, settings=s)
+    assert msg.downloads == 1
+    assert wa.media == []
+    assert wa.sent == [
+        (GROUP, "🤖 ⚠️ bot sent a file too large to relay (big.zip, 0.0 MB)", None),
+        (GROUP, "🤖 cap", None),
+    ]
+
+
 async def test_sticker_dropped_caption_kept():
     msg = media_msg("sticker")
     wa = await run(msg)
