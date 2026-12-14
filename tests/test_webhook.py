@@ -136,3 +136,40 @@ def test_deeply_nested_json_dropped_with_200():
     client, tg, _, _ = make()
     r = client.post(PATH, content=b"[" * 50000, params={"token": SECRET})
     assert r.status_code == 200 and tg.sent == []
+
+
+def test_parse_media_fields():
+    m = parse(
+        payload(
+            type="image",
+            body="",
+            media={"mimetype": "image/jpeg", "omitted": True, "sizeBytes": 5000},
+        )
+    )
+    assert m.kind == "image"
+    assert m.media.size_bytes == 5000
+    assert m.media.inline_b64 is None
+    assert m.is_relayable_media
+
+
+def test_parse_size_string():
+    assert parse(payload(type="image", media={"sizeBytes": "77"})).media.size_bytes == 77
+    assert parse(payload(type="image", media={"sizeBytes": "abc"})).media.size_bytes is None
+    assert parse(payload(type="image", media={"sizeBytes": "9" * 5000})).media.size_bytes is None
+
+
+def test_parse_inline_document():
+    m = parse(
+        payload(
+            type="document",
+            media={"mimetype": "text/plain", "filename": "doc.txt", "data": "aGk="},
+        )
+    )
+    assert m.media.filename == "doc.txt"
+    assert m.media.inline_b64 == "aGk="
+
+
+def test_parse_text_has_no_media():
+    m = parse(payload())
+    assert m.kind == "text"
+    assert m.media is None

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request, Response
 from loguru import logger
 
 from kree.config import Settings
-from kree.models import IncomingMessage
+from kree.models import IncomingMedia, IncomingMessage
 from kree.relay.filters import evaluate
 from kree.relay.routing import Router, SeenIds
 from kree.telegram.handlers import TextSender
@@ -35,6 +35,7 @@ def parse(payload: Any) -> IncomingMessage:
     chat_id = str(data.get("chatId") or data.get("from") or "")
     sender = data.get("author") or data.get("participant") or data.get("from") or ""
     body = data.get("body")
+    kind = data.get("type")
     return IncomingMessage(
         is_message_event=payload.get("event") == MESSAGE_EVENT and bool(data.get("id")),
         msg_id=str(data.get("id") or ""),
@@ -42,6 +43,27 @@ def parse(payload: Any) -> IncomingMessage:
         sender_id=str(sender),
         text=body if isinstance(body, str) else "",
         from_me=data.get("fromMe") is True,
+        kind=kind if isinstance(kind, str) and kind else "text",
+        media=_parse_media(data.get("media")),
+    )
+
+
+def _parse_media(raw: Any) -> IncomingMedia | None:
+    if not isinstance(raw, dict):
+        return None
+    size = raw.get("sizeBytes")
+    if isinstance(size, bool) or not isinstance(size, (int, str)):
+        size = None
+    elif isinstance(size, str):
+        size = int(size) if size.isascii() and size.isdigit() and len(size) <= 18 else None
+    mimetype = raw.get("mimetype")
+    filename = raw.get("filename")
+    inline = raw.get("data")
+    return IncomingMedia(
+        mimetype=mimetype if isinstance(mimetype, str) else "",
+        filename=filename if isinstance(filename, str) else None,
+        size_bytes=size,
+        inline_b64=inline if isinstance(inline, str) and inline else None,
     )
 
 
