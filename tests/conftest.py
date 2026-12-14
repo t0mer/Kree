@@ -52,7 +52,7 @@ class FakeOpenWA:
 
 class FakeTelegram:
     def __init__(self, fail: Exception | None = None, healthy: bool = True) -> None:
-        self.sent: list[str] = []
+        self.sent: list[object] = []
         self.fail = fail
         self.healthy = healthy
         self.started = False
@@ -75,6 +75,13 @@ class FakeTelegram:
         if self.fail:
             raise self.fail
         self.sent.append(text)
+        self._next_id += 1
+        return self._next_id
+
+    async def send_file_to_bot(self, file, kind: str, caption: str) -> int:
+        if self.fail:
+            raise self.fail
+        self.sent.append(("file", kind, caption, file))
         self._next_id += 1
         return self._next_id
 

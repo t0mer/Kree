@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import mimetypes
 import struct
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -10,7 +12,10 @@ from loguru import logger
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 
+from kree.models import MediaFile
+
 _PROXY_SCHEMES = {"socks5", "socks4", "http"}
+_PHOTO_MAX_BYTES = 10 * 1024 * 1024  # Telegram rejects larger photos; send them as documents
 
 
 class TelegramStartupError(RuntimeError):
@@ -86,6 +91,24 @@ class TelegramSide:
     async def send_to_bot(self, text: str) -> int:
         """Send ``text`` to the bot right away and return the Telegram message id."""
         sent = await self.client.send_message(self.bot, text, parse_mode=None, link_preview=False)
+        return sent.id
+
+    async def send_file_to_bot(self, file: MediaFile, kind: str, caption: str) -> int:
+        """Send ``file`` to the bot right away and return the Telegram message id."""
+        base_mime = file.mimetype.split(";", 1)[0].strip()
+        buf = io.BytesIO(file.data)
+        buf.name = file.filename or "file" + (mimetypes.guess_extension(base_mime) or "")
+        sent = await self.client.send_file(
+            self.bot,
+            buf,
+            caption=caption or None,
+            parse_mode=None,
+            mime_type=base_mime,
+            voice_note=kind == "voice",
+            supports_streaming=kind == "video",
+            force_document=kind == "document"
+            or (kind == "image" and len(file.data) > _PHOTO_MAX_BYTES),
+        )
         return sent.id
 
     def health(self) -> tuple[bool, str]:
