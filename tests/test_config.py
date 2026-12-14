@@ -46,7 +46,7 @@ def test_env_parsing(monkeypatch):
     assert s.tg_bot_username == "instinct_telegram_bot"
     assert s.tg_ignore_patterns == ["^⏳", "a{1,3}"]
     assert s.tg_forward_edits is True
-    assert s.trigger_prefix == "!i "
+    assert s.trigger_prefix == ""
     assert s.reply_prefix == "🤖 "
     assert s.http_port == 8080
 
@@ -89,3 +89,44 @@ def test_ignore_pattern_character_class(monkeypatch):
 def test_default_group_must_be_allowed():
     with pytest.raises(Exception, match="KREE_WA_DEFAULT_GROUP_ID"):
         make_settings(wa_default_group_id="stranger@g.us")
+
+
+_REQUIRED_ENV = {
+    "KREE_OPENWA_URL": "http://openwa:2785",
+    "KREE_OPENWA_INSTANCE_ID": "sess",
+    "KREE_OPENWA_API_KEY": "key",
+    "KREE_WA_GROUP_IDS": GROUP,
+    "KREE_TG_API_ID": "1",
+    "KREE_TG_API_HASH": "hash",
+    "KREE_TG_SESSION": "session-string",
+    "KREE_TG_BOT_USERNAME": "bot",
+}
+
+
+def _set_required_env(monkeypatch):
+    for key, value in _REQUIRED_ENV.items():
+        monkeypatch.setenv(key, value)
+
+
+def test_trigger_prefix_defaults_empty():
+    s = Settings(
+        openwa_url="http://openwa:2785",
+        openwa_instance_id="sess",
+        openwa_api_key="key",
+        wa_group_ids=GROUP,
+        tg_api_id=1,
+        tg_api_hash="hash",
+        tg_session="session-string",
+        tg_bot_username="bot",
+    )
+    assert s.trigger_prefix == ""
+
+
+def test_media_max_bytes_default_and_env(monkeypatch):
+    _set_required_env(monkeypatch)
+    assert load(Settings).media_max_bytes == 16777216
+    monkeypatch.setenv("KREE_MEDIA_MAX_BYTES", "1000")
+    assert load(Settings).media_max_bytes == 1000
+    monkeypatch.setenv("KREE_MEDIA_MAX_BYTES", "0")
+    with pytest.raises(ConfigError, match="KREE_MEDIA_MAX_BYTES"):
+        load(Settings)

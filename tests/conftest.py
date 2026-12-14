@@ -22,6 +22,7 @@ def make_settings(**overrides: Any) -> Settings:
         "tg_api_hash": "hash",
         "tg_session": "session-string",
         "tg_bot_username": "instinct_telegram_bot",
+        "trigger_prefix": "!i ",
     }
     values.update(overrides)
     return Settings(**values)
