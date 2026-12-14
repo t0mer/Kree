@@ -13,6 +13,8 @@ from kree.models import MediaFile
 _USER_AGENT = "kree"  # explicit UA: Cloudflare in front of OpenWA rejects default library UAs
 _TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 _MEDIA_TIMEOUT = httpx.Timeout(120.0, connect=5.0)
+_MEDIA_HEADERS = {"Accept": "*/*", "Accept-Encoding": "identity"}
+_BAD_PATH_SEGMENTS = frozenset({"", ".", ".."})  # quote() keeps dots; httpx resolves them
 _VOICE_MIMETYPE = "audio/ogg; codecs=opus"
 _SEND_ENDPOINTS = {
     "image": "send-image",
@@ -78,10 +80,15 @@ class OpenWAClient:
         return await self._post(f"{self._messages_path}/{endpoint}", body, chat_id, _MEDIA_TIMEOUT)
 
     async def download_media(self, chat_id: str, msg_id: str, max_bytes: int) -> MediaFile | None:
-        path = f"{self._messages_path}/{quote(chat_id, safe='')}/{quote(msg_id, safe='')}/media"
         log = logger.bind(chat_id=chat_id, wa_msg_id=msg_id)
+        if chat_id in _BAD_PATH_SEGMENTS or msg_id in _BAD_PATH_SEGMENTS:
+            log.warning("openwa media download skipped: invalid id")
+            return None
+        path = f"{self._messages_path}/{quote(chat_id, safe='')}/{quote(msg_id, safe='')}/media"
         try:
-            async with self._http.stream("GET", path, timeout=_MEDIA_TIMEOUT) as resp:
+            async with self._http.stream(
+                "GET", path, headers=_MEDIA_HEADERS, timeout=_MEDIA_TIMEOUT
+            ) as resp:
                 if not resp.is_success:
                     log.error("openwa media download failed: status={}", resp.status_code)
                     return None

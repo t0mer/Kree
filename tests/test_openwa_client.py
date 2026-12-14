@@ -79,13 +79,21 @@ async def test_download_media_transport_error_returns_none():
 
 
 async def test_download_aborts_past_cap():
+    consumed = []
+
+    async def chunks():
+        for i in range(5):
+            consumed.append(i)
+            yield b"x" * 4
+
     c = OpenWAClient(
         "http://o",
         "s",
         "k",
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"x" * 11)),
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=chunks())),
     )
     assert await c.download_media("g@g.us", "m", 10) is None
+    assert consumed == [0, 1, 2]
     ok = OpenWAClient(
         "http://o",
         "s",
@@ -94,6 +102,37 @@ async def test_download_aborts_past_cap():
     )
     got = await ok.download_media("g@g.us", "m", 10)
     assert got is not None and got.mimetype == ""
+
+
+async def test_download_media_sends_identity_accept_headers():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, content=b"x")
+
+    c = OpenWAClient("http://o", "s", "k", transport=httpx.MockTransport(handler))
+    assert await c.download_media("g@g.us", "m", 10) is not None
+    assert seen[0].headers["Accept"] == "*/*"
+    assert seen[0].headers["Accept-Encoding"] == "identity"
+    assert await c.send_text("g@g.us", "hi")
+    assert seen[1].headers["Accept"] == "application/json"
+
+
+@pytest.mark.parametrize(
+    ("chat_id", "msg_id"),
+    [("g@g.us", ""), ("g@g.us", "."), ("g@g.us", ".."), ("..", "m"), (".", "m"), ("", "m")],
+)
+async def test_download_media_rejects_dot_segment_ids(chat_id, msg_id):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, content=b"secret")
+
+    c = OpenWAClient("http://o", "s", "k", transport=httpx.MockTransport(handler))
+    assert await c.download_media(chat_id, msg_id, 100) is None
+    assert seen == []
 
 
 _B64 = base64.b64encode(b"DATA").decode()
