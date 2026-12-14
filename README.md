@@ -7,9 +7,9 @@ gateway POSTs it to Kree. Kree sends it (text, images, video, audio, voice notes
 account (via [Telethon](https://github.com/LonamiWebs/Telethon)). Whenever the bot sends a message or a file,
 Kree posts it to the WhatsApp group right away.
 
-Kree doesn't wait, sleep, queue or batch anything. It forwards every message the moment it arrives,
-in both directions. It is stateless, runs only as a Docker container, has no UI, and takes all of
-its configuration from environment variables.
+Kree never sleeps, retries or batches. It forwards every message as soon as it arrives, in both
+directions; WhatsApp → bot relays run one at a time, in arrival order. It is stateless, runs only
+as a Docker container, has no UI, and takes all of its configuration from environment variables.
 
 ## Contents
 
@@ -172,7 +172,7 @@ Kree relays files in both directions, one file per message.
 
 | Kind | WhatsApp → Telegram | Telegram → WhatsApp |
 |---|---|---|
-| Image | sent as a photo (as a document if over 10 MB) | sent as an image |
+| Image | sent as a photo (as a document if over 10 MiB) | sent as an image |
 | Video | sent as a video | sent as a video (also video notes and GIFs) |
 | Audio | sent as an audio file | sent as audio |
 | Voice note | sent as a voice note | sent as a voice note (`ptt`, `audio/ogg; codecs=opus`) |
@@ -185,11 +185,14 @@ Stickers and every other kind are not relayed as files. Their text, if any, is s
   fits in 1024 characters. Otherwise, and always for audio and voice notes (WhatsApp doesn't show a
   caption on them), the text is sent as a separate message after the file.
 - **Size cap.** Files larger than `KREE_MEDIA_MAX_BYTES` are not relayed. Kree posts a notice to the
-  group instead.
+  group instead. Each file transfer to or from OpenWA must also finish within 120 seconds in total,
+  or it counts as failed.
 - **Notices.** Every notice starts with `KREE_REPLY_PREFIX`:
   - `⚠️ file too large to relay (<n> MB)`: a WhatsApp file is over the cap.
-  - `⚠️ could not fetch media`: Kree couldn't download the file from OpenWA, or its inline data was invalid.
-  - `⚠️ bot sent a file too large to relay (<name>, <n> MB)`: a bot file is over the cap.
+  - `⚠️ could not fetch media`: Kree couldn't download the file from OpenWA, or its inline data was
+    invalid, or OpenWA didn't report the size and the download was stopped at the cap.
+  - `⚠️ bot sent a file too large to relay (<name>, <n> MB)`: a bot file is over the cap (checked
+    after the download when Telegram doesn't report the size).
   - `⚠️ could not relay media from Instinct`: the bot's file couldn't be downloaded or sent to OpenWA.
   - `⚠️ could not reach Instinct`: the send to Telegram failed.
 
