@@ -1,5 +1,5 @@
 # Direct dependencies. requirements.txt is the full lock: uv pip compile requirements.in --universal -p 3.12 -o requirements.txt
-fastapi==0.168.0
+fastapi==0.168.2
 uvicorn[standard]==0.56.0
 httpx==0.29.0
 pydantic==2.14.4
